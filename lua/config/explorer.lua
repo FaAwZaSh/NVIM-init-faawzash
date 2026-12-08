@@ -19,3 +19,9 @@ end
 vim.keymap.set("n", "<leader>fg", ":silent grep ")
 vim.api.nvim_create_autocmd("QuickFixCmdPost", { pattern = "grep", command = "copen" })
 
+local files
+vim.api.nvim_create_autocmd("CmdlineEnter", {
+  pattern = ":", callback = function() files = nil end,   -- rescan next time
+})
+
+
