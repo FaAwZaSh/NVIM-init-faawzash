@@ -77,16 +77,13 @@ vim.opt.undofile = true -- persistent undo, stored in Neovim's default ~/.local/
 vim.opt.updatetime = 300 -- faster completion
 vim.opt.timeoutlen = 500 -- timeout duration
 vim.opt.ttimeoutlen = 50 -- key code timeout
--- (hidden buffers, autoread, hlsearch/incsearch, autoindent, backspace, etc. are already Neovim defaults)
 
--- (no global iskeyword+=-: it made `w`/`ciw` treat `a-b` as one word in code;
--- CSS/SCSS/Lisp ftplugins already add `-` where it is part of identifiers)
 vim.opt.path:append("**") -- include subdirs in search
 vim.opt.mouse = "a" -- enable mouse support
 vim.opt.clipboard:append("unnamedplus") -- use system clipboard
 
 vim.opt.guicursor =
-	"n-v-c:block,i-ci-ve:block,r-cr:hor20,o:hor50,a:blinkwait700-blinkoff400-blinkon250-Cursor/lCursor,sm:block-blinkwait175-blinkoff150-blinkon175" -- cursor blinking and settings
+	"n-v-c:block,i-ci-ve:block,r-cr:hor20,o:hor50,a:blinkwait700-blinkoff400-blinkon250-Cursor/lCursor,sm:block-blinkwait175-blinkoff150-blinkon175"
 
 -- Folding: requires treesitter available at runtime; safe fallback if not
 vim.opt.foldmethod = "expr" -- use expression for folding
@@ -108,13 +105,13 @@ vim.opt.maxmempattern = 20000 -- increase max memory
 vim.g.mapleader = " " -- space for leader
 vim.g.maplocalleader = " " -- space for localleader
 
--- better movement in wrapped text
-vim.keymap.set("n", "j", function()
+-- Inverted vertical movement (k = down, j = up, wrap-aware)
+vim.keymap.set({ "n", "x", "o" }, "k", function()
 	return vim.v.count == 0 and "gj" or "j"
-end, { expr = true, silent = true, desc = "Down (wrap-aware)" })
-vim.keymap.set("n", "k", function()
+end, { expr = true, noremap = true, silent = true, desc = "Down (wrap-aware)" })
+vim.keymap.set({ "n", "x", "o" }, "j", function()
 	return vim.v.count == 0 and "gk" or "k"
-end, { expr = true, silent = true, desc = "Up (wrap-aware)" })
+end, { expr = true, noremap = true, silent = true, desc = "Up (wrap-aware)" })
 
 -- on <Esc> rather than <leader>c, which made <leader>ca (code action) wait for a second key
 vim.keymap.set("n", "<Esc>", "<cmd>nohlsearch<CR><Esc>", { desc = "Clear search highlights" })
@@ -167,14 +164,10 @@ local augroup = vim.api.nvim_create_augroup("UserConfig", { clear = true })
 -- Format on save (ONLY real file buffers, ONLY when efm is attached)
 vim.api.nvim_create_autocmd("BufWritePre", {
 	group = augroup,
-	-- no filename pattern: runs for every buffer, and formats whenever efm is attached,
-	-- so the efm `languages` table below is the single source of truth
 	callback = function(args)
-		-- avoid formatting non-file buffers (helps prevent weird write prompts)
 		if vim.bo[args.buf].buftype ~= "" then
 			return
 		end
-		-- markdown is formatted manually only (prettier would rewrite notes on every save)
 		if vim.bo[args.buf].filetype == "markdown" then
 			return
 		end
@@ -219,11 +212,11 @@ vim.api.nvim_create_autocmd("BufReadPost", {
 	group = augroup,
 	desc = "Restore last cursor position",
 	callback = function()
-		if vim.o.diff then -- except in diff mode
+		if vim.o.diff then
 			return
 		end
 
-		local last_pos = vim.api.nvim_buf_get_mark(0, '"') -- {line, col}
+		local last_pos = vim.api.nvim_buf_get_mark(0, '"')
 		local last_line = vim.api.nvim_buf_line_count(0)
 
 		local row = last_pos[1]
@@ -250,13 +243,10 @@ vim.api.nvim_create_autocmd("FileType", {
 -- PLUGINS (vim.pack)
 -- ============================================================================
 
--- vim.pack has no `build` field (specs only keep src/name/version/data), so post-update
--- steps go in a PackChanged hook. Must be defined before vim.pack.add() to see installs.
 vim.api.nvim_create_autocmd("PackChanged", {
 	group = augroup,
 	callback = function(ev)
 		local name, kind = ev.data.spec.name, ev.data.kind
-		-- recompile parsers after nvim-treesitter updates (parser versions are tied to it)
 		if name == "nvim-treesitter" and kind == "update" then
 			if not ev.data.active then
 				vim.cmd.packadd("nvim-treesitter")
@@ -281,7 +271,6 @@ vim.pack.add({
 	"https://github.com/mason-org/mason.nvim",
 	"https://github.com/creativenull/efmls-configs-nvim",
 	{
-		-- Pinned to v1 until v2 released
 		src = "https://github.com/saghen/blink.cmp",
 		version = vim.version.range("1.*"),
 	},
@@ -319,7 +308,8 @@ local setup_treesitter = function()
 		"tsx",
 		"yaml",
 		"dockerfile",
-    "java",
+		"java",
+		"latex",
 	}
 
 	local config = require("nvim-treesitter.config")
@@ -350,13 +340,10 @@ end
 
 setup_treesitter()
 
--- treesitter-aware comment strings (correct comment syntax inside embedded
--- regions, e.g. JS inside JSX/Vue/Svelte) — mini.comment picks this up below
 require("ts_context_commentstring").setup({
 	enable_autocmd = false,
 })
 
--- returns nil on unknown systems so obsidian is skipped instead of erroring out of the whole config
 local function get_notes_path()
 	local f = io.open("/etc/os-release", "r")
 	local os_release = f and f:read("*a") or ""
@@ -366,14 +353,11 @@ local function get_notes_path()
 	if os_release:match("Artix") then
 		return vim.fn.expand("~/Documents/Notes")
 	elseif os_release:match("Ubuntu") then
-		-- WSL: find the Notes folder under whichever Windows user has one (no hard-coded username)
 		return vim.fn.glob("/mnt/c/Users/*/Documents/Notes", false, true)[1]
 	end
 	return nil
 end
 
--- obsidian.nvim is lazy-loaded (it was ~20ms of every startup): it is set up the first
--- time a markdown buffer opens or a <leader>n* key is pressed. Returns false if unavailable.
 local obsidian_loaded = false
 local function load_obsidian()
 	if obsidian_loaded then
@@ -392,8 +376,6 @@ local function load_obsidian()
 	})
 	obsidian_loaded = true
 
-	-- obsidian attaches to markdown buffers via its own FileType/BufEnter autocmds, which were
-	-- created just now and so missed buffers that are already open: replay them for those.
 	for _, buf in ipairs(vim.api.nvim_list_bufs()) do
 		if vim.api.nvim_buf_is_loaded(buf) and vim.bo[buf].filetype == "markdown" then
 			vim.api.nvim_exec_autocmds("FileType", { group = "obsidian_setup", buffer = buf, modeline = false })
@@ -410,11 +392,10 @@ vim.api.nvim_create_autocmd("FileType", {
 	pattern = "markdown",
 	once = true,
 	callback = function()
-		vim.schedule(load_obsidian) -- after the buffer has finished loading
+		vim.schedule(load_obsidian)
 	end,
 })
 
--- each <leader>n* key loads obsidian first, then runs the command
 local function obsidian_cmd(...)
 	local cmds = { ... }
 	return function()
@@ -426,7 +407,6 @@ local function obsidian_cmd(...)
 	end
 end
 
--- "workspace Notes" switches by name (synchronous), so no fixed delay is needed before "new"
 vim.keymap.set("n", "<leader>nn", obsidian_cmd("Obsidian workspace Notes", "Obsidian new"), { desc = "New note" })
 vim.keymap.set("n", "<leader>nf", obsidian_cmd("Obsidian quick_switch"), { desc = "Find note" })
 vim.keymap.set("n", "<leader>ns", obsidian_cmd("Obsidian search"), { desc = "Search notes" })
@@ -447,9 +427,6 @@ require("nvim-tree").setup({
 vim.keymap.set("n", "<leader>e", function()
 	require("nvim-tree.api").tree.toggle()
 end, { desc = "Toggle NvimTree" })
-
--- no require("fzf-lua").setup({}): it is optional with default options, and skipping it
--- means fzf-lua only loads (~13ms) the first time one of the keys below is used
 
 vim.keymap.set("n", "<leader>ff", function()
 	require("fzf-lua").files()
@@ -488,19 +465,17 @@ require("mini.bufremove").setup({})
 require("mini.notify").setup({})
 require("mini.icons").setup({})
 
--- statusline: theme "auto" pulls colors straight from melange's highlight
--- groups (no dedicated melange lualine theme exists, so this generates one)
 require("lualine").setup({
 	options = {
-		theme = "melange", -- melange-nvim ships a dedicated lualine theme
+		theme = "melange",
 		icons_enabled = true,
 		component_separators = { left = "", right = "" },
 		section_separators = { left = "", right = "" },
-		globalstatus = false, -- keep per-window active/inactive styling
+		globalstatus = false,
 	},
 	sections = {
 		lualine_a = { "mode" },
-		lualine_b = { { "branch", icon = "\u{e725}" } }, -- nf-dev-git_branch
+		lualine_b = { { "branch", icon = "\u{e725}" } },
 		lualine_c = { { "filename", path = 0 } },
 		lualine_x = {
 			function()
@@ -517,8 +492,8 @@ require("lualine").setup({
 			end,
 			{ "filetype", icon_only = false },
 		},
-		lualine_y = { "location" }, -- %l:%c equivalent
-		lualine_z = { "progress" }, -- %P equivalent
+		lualine_y = { "location" },
+		lualine_z = { "progress" },
 	},
 	inactive_sections = {
 		lualine_c = { { "filename", path = 0 } },
@@ -526,8 +501,6 @@ require("lualine").setup({
 	},
 })
 
--- shows available keymaps as you type a prefix (e.g. <leader>) — useful
--- given how many custom <leader> mappings this config defines
 require("mini.clue").setup({
 	triggers = {
 		{ mode = "n", keys = "<Leader>" },
@@ -541,25 +514,17 @@ require("mini.clue").setup({
 	},
 })
 
--- restore buffers/window layout per-project on relaunch:
--- `nvim` with no file arguments restores the last session for the current directory,
--- and the session is saved on exit. Sessions live in stdpath("data")/session, not in projects.
 local MiniSessions = require("mini.sessions")
--- autowrite off: the VimLeavePre autocmd below does the saving (mini's own autowrite
--- would write the same session a second time and print a message on every exit)
 MiniSessions.setup({ autowrite = false })
--- don't save terminals, empty buffers or option values (stale options/maps would override init.lua)
 vim.opt.sessionoptions = { "buffers", "curdir", "folds", "tabpages", "winsize" }
 
 local function project_session_name()
 	return (vim.fn.getcwd():gsub("/", "%%"))
 end
 
--- RESTORE: runs once Neovim has finished starting up.
--- If you launched plain `nvim` (no files) and this directory has a saved session, reopen it.
 vim.api.nvim_create_autocmd("VimEnter", {
 	group = augroup,
-	nested = true, -- so filetype/LSP autocmds fire for restored buffers
+	nested = true,
 	callback = function()
 		if vim.fn.argc() == 0 and MiniSessions.detected[project_session_name()] then
 			MiniSessions.read(project_session_name(), { verbose = false })
@@ -567,15 +532,6 @@ vim.api.nvim_create_autocmd("VimEnter", {
 	end,
 })
 
--- SAVE: VimLeavePre runs just before Neovim exits (:q, :qa, ZZ, ...), while every
--- window and buffer still exists, which is the last moment the layout can be recorded.
--- It saves the open buffers and splits as this directory's session so the VimEnter
--- autocmd above can restore them next time.
--- Skipped when:
---   * nvim was opened with files (`nvim foo.lua`), a one-off edit that shouldn't
---     overwrite the project's session
---   * no real file is open (e.g. you opened nvim and quit straight away), which would
---     otherwise replace a good session with an empty one
 vim.api.nvim_create_autocmd("VimLeavePre", {
 	group = augroup,
 	callback = function()
@@ -593,7 +549,7 @@ vim.api.nvim_create_autocmd("VimLeavePre", {
 			return
 		end
 		pcall(function()
-			require("nvim-tree.api").tree.close() -- tree windows don't restore cleanly
+			require("nvim-tree.api").tree.close()
 		end)
 		MiniSessions.write(project_session_name(), { verbose = false })
 	end,
@@ -615,7 +571,6 @@ end, { desc = "Next git hunk" })
 vim.keymap.set("n", "[h", function()
 	MiniDiff.goto_hunk("prev")
 end, { desc = "Prev git hunk" })
--- gh = mini.diff "apply" operator (stages with the git source), second gh = hunk textobject
 vim.keymap.set("n", "<leader>hs", "ghgh", { remap = true, desc = "Stage hunk under cursor" })
 vim.keymap.set("n", "<leader>hp", function()
 	MiniDiff.toggle_overlay()
@@ -659,7 +614,6 @@ vim.diagnostic.config({
 	},
 })
 
--- default border for all floating windows (LSP hover/signature, completion menu, etc.)
 vim.o.winborder = "rounded"
 
 local function lsp_on_attach(ev)
@@ -687,7 +641,7 @@ local function lsp_on_attach(ev)
 
 	vim.keymap.set("n", "<leader>D", function()
 		vim.diagnostic.open_float({ scope = "line" })
-	end, opts) -- (a global <leader>dl did the same thing and made <leader>d wait; removed)
+	end, opts)
 	vim.keymap.set("n", "<leader>d", function()
 		vim.diagnostic.open_float({ scope = "cursor" })
 	end, opts)
@@ -745,8 +699,8 @@ blink.setup({
 		["<CR>"] = { "accept", "fallback" },
 		["<Down>"] = { "select_next", "fallback" },
 		["<Up>"] = { "select_prev", "fallback" },
-		["<C-j>"] = { "select_next", "fallback" },
-		["<C-k>"] = { "select_prev", "fallback" },
+		["<C-k>"] = { "select_next", "fallback" },
+		["<C-j>"] = { "select_prev", "fallback" },
 		["<Tab>"] = { "select_next", "snippet_forward", "fallback" },
 		["<S-Tab>"] = { "select_prev", "snippet_backward", "fallback" },
 	},
@@ -756,8 +710,8 @@ blink.setup({
 			["<CR>"] = { "accept", "fallback" },
 			["<Down>"] = { "select_next", "fallback" },
 			["<Up>"] = { "select_prev", "fallback" },
-			["<C-j>"] = { "select_next", "fallback" },
-			["<C-k>"] = { "select_prev", "fallback" },
+			["<C-k>"] = { "select_next", "fallback" },
+			["<C-j>"] = { "select_prev", "fallback" },
 			["<Tab>"] = { "select_next", "fallback" },
 			["<S-Tab>"] = { "select_prev", "fallback" },
 			["<C-Space>"] = { "show", "hide" },
@@ -786,10 +740,8 @@ blink.setup({
 			},
 		},
 	},
-	-- signature help while typing function calls (was previously unset)
 	signature = { enabled = true },
 	sources = { default = { "lsp", "path", "buffer", "snippets" } },
-	-- snippets now use blink's native engine — LuaSnip dependency removed
 	fuzzy = {
 		implementation = "prefer_rust",
 		prebuilt_binaries = { download = true },
@@ -817,10 +769,9 @@ vim.lsp.config("jsonls", {})
 vim.lsp.config("yamlls", {})
 vim.lsp.config("docker_language_server", {})
 vim.lsp.config("emmet_language_server", {})
+vim.lsp.config("jdtls", {})
+vim.lsp.config("texlab", {})
 vim.lsp.config("tailwindcss", {
-	-- only attach in projects that actually use Tailwind: a tailwind.config.* file, or
-	-- tailwindcss in package.json (covers v4). The default also matches any .git root,
-	-- so it attached to every HTML/JS/TS file in every repo.
 	root_dir = function(bufnr, on_dir)
 		local fname = vim.api.nvim_buf_get_name(bufnr)
 		local markers = require("lspconfig.util").insert_package_json(
@@ -895,9 +846,9 @@ do
 				html = { prettier_d },
 				javascript = { eslint_d, prettier_d },
 				javascriptreact = { eslint_d, prettier_d },
-				json = { fixjson }, -- diagnostics come from jsonls
-				jsonc = { prettier_d }, -- not fixjson: it strips comments
-				lua = { stylua }, -- linting comes from lua_ls
+				json = { fixjson },
+				jsonc = { prettier_d },
+				lua = { stylua },
 				markdown = { prettier_d },
 				python = { ruff_lint, ruff_format },
 				sh = { shellcheck, shfmt },
@@ -923,12 +874,12 @@ vim.lsp.enable({
 	"emmet_language_server",
 	"tailwindcss",
 	"efm",
-  "jdtls",
-  "texlab",
+	"jdtls",
+	"texlab",
 })
 
 -- ============================================================================
--- FLOATING TERMINAL
+-- FLOATING TERMINAL & FILE RUNNER
 -- ============================================================================
 vim.api.nvim_create_autocmd("TermClose", {
 	group = augroup,
@@ -1004,11 +955,11 @@ local function FloatingTerminal()
 	})
 end
 
-
 vim.keymap.set("n", "<leader>R", function()
 	vim.cmd("write")
 	local file = vim.fn.shellescape(vim.fn.expand("%"))
 	local out = vim.fn.shellescape("./" .. vim.fn.expand("%:r"))
+	local pdf = vim.fn.shellescape(vim.fn.expand("%:r") .. ".pdf")
 	local dir = vim.fn.shellescape(vim.fn.expand("%:h"))
 	local class_name = vim.fn.shellescape(vim.fn.expand("%:t:r"))
 	local cmds = {
@@ -1020,6 +971,8 @@ vim.keymap.set("n", "<leader>R", function()
 		javascript = "node " .. file,
 		lua = "lua " .. file,
 		java = "javac " .. file .. " && java -cp " .. dir .. " " .. class_name,
+		tex = "pdflatex -interaction=nonstopmode -halt-on-error -output-directory=" .. dir .. " " .. file .. " && xdg-open " .. pdf .. " >/dev/null 2>&1 &",
+		plaintex = "pdflatex -interaction=nonstopmode -halt-on-error -output-directory=" .. dir .. " " .. file .. " && xdg-open " .. pdf .. " >/dev/null 2>&1 &",
 	}
 	local cmd = cmds[vim.bo.filetype]
 	if cmd then
@@ -1029,7 +982,6 @@ vim.keymap.set("n", "<leader>R", function()
 		print("No run command configured for filetype: " .. vim.bo.filetype)
 	end
 end, { desc = "Save and run current file" })
-
 
 vim.keymap.set("n", "<leader>t", FloatingTerminal, { noremap = true, silent = true, desc = "Toggle floating terminal" })
 -- double <Esc> so a single <Esc> still reaches the shell (zsh-vi-mode uses it for normal mode)
