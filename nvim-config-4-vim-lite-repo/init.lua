@@ -319,6 +319,7 @@ local setup_treesitter = function()
 		"tsx",
 		"yaml",
 		"dockerfile",
+    "java",
 	}
 
 	local config = require("nvim-treesitter.config")
@@ -742,10 +743,34 @@ blink.setup({
 		preset = "none",
 		["<C-Space>"] = { "show", "hide" },
 		["<CR>"] = { "accept", "fallback" },
+		["<Down>"] = { "select_next", "fallback" },
+		["<Up>"] = { "select_prev", "fallback" },
 		["<C-j>"] = { "select_next", "fallback" },
 		["<C-k>"] = { "select_prev", "fallback" },
-		["<Tab>"] = { "snippet_forward", "fallback" },
-		["<S-Tab>"] = { "snippet_backward", "fallback" },
+		["<Tab>"] = { "select_next", "snippet_forward", "fallback" },
+		["<S-Tab>"] = { "select_prev", "snippet_backward", "fallback" },
+	},
+	cmdline = {
+		keymap = {
+			preset = "none",
+			["<CR>"] = { "accept", "fallback" },
+			["<Down>"] = { "select_next", "fallback" },
+			["<Up>"] = { "select_prev", "fallback" },
+			["<C-j>"] = { "select_next", "fallback" },
+			["<C-k>"] = { "select_prev", "fallback" },
+			["<Tab>"] = { "select_next", "fallback" },
+			["<S-Tab>"] = { "select_prev", "fallback" },
+			["<C-Space>"] = { "show", "hide" },
+		},
+		completion = {
+			menu = { auto_show = true },
+			list = {
+				selection = {
+					preselect = false,
+					auto_insert = false,
+				},
+			},
+		},
 	},
 	appearance = { nerd_font_variant = "mono" },
 	completion = {
@@ -753,6 +778,12 @@ blink.setup({
 			auto_show = function()
 				return vim.bo.filetype ~= "markdown"
 			end,
+		},
+		list = {
+			selection = {
+				preselect = false,
+				auto_insert = false,
+			},
 		},
 	},
 	-- signature help while typing function calls (was previously unset)
@@ -892,6 +923,8 @@ vim.lsp.enable({
 	"emmet_language_server",
 	"tailwindcss",
 	"efm",
+  "jdtls",
+  "texlab",
 })
 
 -- ============================================================================
