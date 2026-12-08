@@ -18,3 +18,4 @@ require("config.keymaps")
 require("config.completion")
 require("config.pairs")
 require("config.finder")
+
