@@ -14,6 +14,6 @@ vim.opt.wildoptions:append({ "pum", "fuzzy" })
 vim.api.nvim_create_autocmd("CmdlineChanged", {
   pattern = ":",
   callback = function()
-    if vim.fn.getcmdline():match("^find ") then vim.fn.wildtrigger() end
-  end,
+    if vim.fn.getcmdline():match("^find %S%S") then vim.fn.wildtrigger() end
+       end,
 })
