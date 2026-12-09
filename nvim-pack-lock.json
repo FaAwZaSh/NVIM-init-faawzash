@@ -13,6 +13,10 @@
       "rev": "ab9617d6f61075aec53d648416d61aa9c0b1f8cf",
       "src": "https://www.github.com/ibhagwan/fzf-lua"
     },
+    "jupytext.nvim": {
+      "rev": "c8baf3ad344c59b3abd461ecc17fc16ec44d0f7b",
+      "src": "https://github.com/GCBallesteros/jupytext.nvim"
+    },
     "lualine.nvim": {
       "rev": "221ce6b2d999187044529f49da6554a92f740a96",
       "src": "https://github.com/nvim-lualine/lualine.nvim"
@@ -28,6 +32,10 @@
     "mini.nvim": {
       "rev": "98b42cdb64ca6ab36ec4f5a623f983a9fd579a96",
       "src": "https://www.github.com/echasnovski/mini.nvim"
+    },
+    "molten-nvim": {
+      "rev": "bedea63819c618e007e7c40059fc6e72d598c8df",
+      "src": "https://github.com/benlubas/molten-nvim"
     },
     "nvim-lspconfig": {
       "rev": "06aa01dd2fbc5ae0b0da17789c04d1a2c793e731",
@@ -49,6 +57,10 @@
     "obsidian.nvim": {
       "rev": "1a9900dbfcef761be75e2161dfdc9cf14a681f3e",
       "src": "https://github.com/obsidian-nvim/obsidian.nvim"
+    },
+    "render-markdown.nvim": {
+      "rev": "d0eec75532054052517b493f70d9e804fb40a35c",
+      "src": "https://github.com/MeanderingProgrammer/render-markdown.nvim"
     },
     "rustaceanvim": {
       "rev": "280c3eceb0c37987fa72bbc3aa74665839480a6b",
