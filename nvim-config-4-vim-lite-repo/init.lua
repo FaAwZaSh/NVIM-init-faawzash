@@ -1,5 +1,15 @@
 vim.opt.termguicolors = true
 
+local is_win = vim.fn.has("win32") == 1
+
+-- Point Neovim's Python provider to its dedicated venv if created (for molten-nvim)
+local nvim_venv_py = is_win
+	and (vim.fn.stdpath("data") .. "\\venv\\Scripts\\python.exe")
+	or vim.fn.expand("~/.local/share/nvim/venv/bin/python")
+if vim.fn.executable(nvim_venv_py) == 1 then
+	vim.g.python3_host_prog = nvim_venv_py
+end
+
 -- installed early so it's available before colorscheme() runs below
 -- (the rest of the plugin list is installed further down, near PLUGINS)
 vim.pack.add({ "https://github.com/savq/melange-nvim" })
@@ -65,7 +75,7 @@ vim.opt.completeopt = "menuone,noinsert,noselect" -- completion options
 vim.opt.showmode = false -- do not show the mode, instead have it in statusline
 vim.opt.pumheight = 10 -- popup menu height
 vim.opt.pumblend = 10 -- popup menu transparency
-vim.opt.conceallevel = 2 -- obsidian requirement
+vim.opt.conceallevel = 2 -- obsidian & render-markdown requirement
 vim.opt.concealcursor = "" -- do not hide cursorline in markup
 vim.opt.synmaxcol = 300 -- syntax highlighting limit
 vim.opt.fillchars = { eob = " " } -- hide "~" on empty lines
@@ -73,7 +83,7 @@ vim.opt.fillchars = { eob = " " } -- hide "~" on empty lines
 vim.opt.backup = false -- do not create a backup file
 vim.opt.writebackup = false -- do not write to a backup file
 vim.opt.swapfile = false -- do not create a swapfile
-vim.opt.undofile = true -- persistent undo, stored in Neovim's default ~/.local/state/nvim/undo/
+vim.opt.undofile = true -- persistent undo, stored in Neovim's default state/undo/ directory
 vim.opt.updatetime = 300 -- faster completion
 vim.opt.timeoutlen = 500 -- timeout duration
 vim.opt.ttimeoutlen = 50 -- key code timeout
@@ -126,6 +136,12 @@ vim.keymap.set({ "n", "v" }, "<leader>x", '"_d', { desc = "Delete without yankin
 
 vim.keymap.set("n", "<leader>bn", ":bnext<CR>", { desc = "Next buffer" })
 vim.keymap.set("n", "<leader>bp", ":bprevious<CR>", { desc = "Previous buffer" })
+vim.keymap.set("n", "<leader>bd", function()
+	require("mini.bufremove").delete(0, false)
+end, { desc = "Delete buffer (keep window layout)" })
+
+vim.keymap.set("n", "<leader>wc", "<cmd>close<CR>", { desc = "Close current window" })
+vim.keymap.set("n", "<leader>wo", "<cmd>only<CR>", { desc = "Close other windows" })
 
 vim.keymap.set("n", "<C-h>", "<cmd>TmuxNavigateLeft<CR>", { desc = "Move to left window/pane" })
 vim.keymap.set("n", "<C-j>", "<cmd>TmuxNavigateDown<CR>", { desc = "Move to bottom window/pane" })
@@ -160,6 +176,24 @@ end, { desc = "Toggle diagnostics" })
 -- ============================================================================
 
 local augroup = vim.api.nvim_create_augroup("UserConfig", { clear = true })
+
+-- Initialize empty or brand-new .ipynb files with valid Jupyter JSON before jupytext.nvim reads them
+vim.api.nvim_create_autocmd({ "BufReadCmd", "BufNewFile" }, {
+	group = augroup,
+	pattern = "*.ipynb",
+	callback = function(args)
+		local file = vim.api.nvim_buf_get_name(args.buf)
+		if file == "" then
+			return
+		end
+		if vim.fn.filereadable(file) == 0 or vim.fn.getfsize(file) == 0 then
+			vim.fn.writefile({ '{"cells":[],"metadata":{},"nbformat":4,"nbformat_minor":5}' }, file)
+			if args.event == "BufNewFile" then
+				vim.cmd("edit!")
+			end
+		end
+	end,
+})
 
 -- Format on save (ONLY real file buffers, ONLY when efm is attached)
 vim.api.nvim_create_autocmd("BufWritePre", {
@@ -253,6 +287,12 @@ vim.api.nvim_create_autocmd("PackChanged", {
 			end
 			vim.cmd("TSUpdate")
 		end
+		if name == "molten-nvim" and (kind == "install" or kind == "update") then
+			if not ev.data.active then
+				vim.cmd.packadd("molten-nvim")
+			end
+			vim.cmd("UpdateRemotePlugins")
+		end
 	end,
 })
 
@@ -277,6 +317,10 @@ vim.pack.add({
 	"https://github.com/obsidian-nvim/obsidian.nvim",
 	"https://github.com/mrcjkb/rustaceanvim",
 	"https://github.com/christoomey/vim-tmux-navigator",
+	-- Jupyter Notebooks & Markdown Rendering
+	"https://github.com/GCBallesteros/jupytext.nvim",
+	"https://github.com/MeanderingProgrammer/render-markdown.nvim",
+	"https://github.com/benlubas/molten-nvim",
 })
 
 -- ============================================================================
@@ -300,6 +344,7 @@ local setup_treesitter = function()
 		"json",
 		"lua",
 		"markdown",
+		"markdown_inline",
 		"python",
 		"typescript",
 		"vue",
@@ -344,7 +389,38 @@ require("ts_context_commentstring").setup({
 	enable_autocmd = false,
 })
 
+-- ============================================================================
+-- JUPYTER NOTEBOOKS (.ipynb) & MARKDOWN RENDERING
+-- ============================================================================
+require("jupytext").setup({
+	style = "markdown",
+	output_extension = "md",
+	force_ft = "markdown",
+})
+
+require("render-markdown").setup({
+	file_types = { "markdown" },
+})
+
+vim.g.molten_output_win_max_height = 20
+vim.g.molten_auto_open_output = true
+vim.g.molten_wrap_output = true
+
+vim.keymap.set("n", "<leader>mi", ":MoltenInit<CR>", { silent = true, desc = "Initialize Molten kernel" })
+vim.keymap.set("n", "<leader>ml", ":MoltenEvaluateLine<CR>", { silent = true, desc = "Evaluate current line" })
+vim.keymap.set("v", "<leader>mv", ":<C-u>MoltenEvaluateVisual<CR>gv", { silent = true, desc = "Evaluate visual selection" })
+vim.keymap.set("n", "<leader>mr", ":MoltenReevaluateCell<CR>", { silent = true, desc = "Re-evaluate cell" })
+vim.keymap.set("n", "<leader>md", ":MoltenDelete<CR>", { silent = true, desc = "Delete cell output" })
+vim.keymap.set("n", "<leader>mo", ":MoltenEnterOutput<CR>", { silent = true, desc = "Enter output window" })
+
+-- ============================================================================
+-- OBSIDIAN
+-- ============================================================================
 local function get_notes_path()
+	if is_win then
+		local win_notes = vim.fn.expand("~/Documents/Notes")
+		return vim.fn.isdirectory(win_notes) == 1 and win_notes or nil
+	end
 	local f = io.open("/etc/os-release", "r")
 	local os_release = f and f:read("*a") or ""
 	if f then
@@ -353,7 +429,12 @@ local function get_notes_path()
 	if os_release:match("Artix") then
 		return vim.fn.expand("~/Documents/Notes")
 	elseif os_release:match("Ubuntu") then
-		return vim.fn.glob("/mnt/c/Users/*/Documents/Notes", false, true)[1]
+		local wsl_notes = vim.fn.glob("/mnt/c/Users/*/Documents/Notes", false, true)[1]
+		if wsl_notes then
+			return wsl_notes
+		end
+		local linux_notes = vim.fn.expand("~/Documents/Notes")
+		return vim.fn.isdirectory(linux_notes) == 1 and linux_notes or nil
 	end
 	return nil
 end
@@ -413,6 +494,9 @@ vim.keymap.set("n", "<leader>ns", obsidian_cmd("Obsidian search"), { desc = "Sea
 vim.keymap.set("n", "<leader>nt", obsidian_cmd("Obsidian today"), { desc = "Today's daily note" })
 vim.keymap.set("n", "<leader>nw", obsidian_cmd("Obsidian workspace"), { desc = "Switch workspace" })
 
+-- ============================================================================
+-- FILE EXPLORER, FUZZY FINDER & MINI SUITE
+-- ============================================================================
 require("nvim-tree").setup({
 	view = {
 		width = 35,
@@ -518,8 +602,9 @@ local MiniSessions = require("mini.sessions")
 MiniSessions.setup({ autowrite = false })
 vim.opt.sessionoptions = { "buffers", "curdir", "folds", "tabpages", "winsize" }
 
+-- Sanitize /, \, and : so session filenames are valid on both Windows and Linux
 local function project_session_name()
-	return (vim.fn.getcwd():gsub("/", "%%"))
+	return (vim.fn.getcwd():gsub("[\\/:]", "%%"))
 end
 
 vim.api.nvim_create_autocmd("VimEnter", {
@@ -879,7 +964,7 @@ vim.lsp.enable({
 })
 
 -- ============================================================================
--- FLOATING TERMINAL & FILE RUNNER
+-- FLOATING TERMINAL & CROSS-PLATFORM FILE RUNNER
 -- ============================================================================
 vim.api.nvim_create_autocmd("TermClose", {
 	group = augroup,
@@ -958,12 +1043,16 @@ end
 vim.keymap.set("n", "<leader>R", function()
 	vim.cmd("write")
 	local file = vim.fn.shellescape(vim.fn.expand("%"))
-	local out = vim.fn.shellescape("./" .. vim.fn.expand("%:r"))
+	local out = vim.fn.shellescape((is_win and "" or "./") .. vim.fn.expand("%:r") .. (is_win and ".exe" or ""))
 	local pdf = vim.fn.shellescape(vim.fn.expand("%:r") .. ".pdf")
 	local dir = vim.fn.shellescape(vim.fn.expand("%:h"))
 	local class_name = vim.fn.shellescape(vim.fn.expand("%:t:r"))
+	local py = is_win and "python " or "python3 "
+	local open_pdf = is_win and ('start "" ' .. pdf) or ("xdg-open " .. pdf .. " >/dev/null 2>&1 &")
+	local pause_cmd = is_win and " & pause" or [[ ; printf "\nPress Enter to close..."; read _]]
+
 	local cmds = {
-		python = "python3 " .. file,
+		python = py .. file,
 		c = "gcc " .. file .. " -o " .. out .. " && " .. out,
 		cpp = "g++ " .. file .. " -o " .. out .. " && " .. out,
 		rust = "cargo run",
@@ -971,12 +1060,12 @@ vim.keymap.set("n", "<leader>R", function()
 		javascript = "node " .. file,
 		lua = "lua " .. file,
 		java = "javac " .. file .. " && java -cp " .. dir .. " " .. class_name,
-		tex = "pdflatex -interaction=nonstopmode -halt-on-error -output-directory=" .. dir .. " " .. file .. " && xdg-open " .. pdf .. " >/dev/null 2>&1 &",
-		plaintex = "pdflatex -interaction=nonstopmode -halt-on-error -output-directory=" .. dir .. " " .. file .. " && xdg-open " .. pdf .. " >/dev/null 2>&1 &",
+		tex = "pdflatex -interaction=nonstopmode -halt-on-error -output-directory=" .. dir .. " " .. file .. " && " .. open_pdf,
+		plaintex = "pdflatex -interaction=nonstopmode -halt-on-error -output-directory=" .. dir .. " " .. file .. " && " .. open_pdf,
 	}
 	local cmd = cmds[vim.bo.filetype]
 	if cmd then
-		vim.cmd("split | terminal " .. cmd .. [[ ; printf "\nPress Enter to close..."; read _]])
+		vim.cmd("split | terminal " .. cmd .. pause_cmd)
 		vim.cmd("startinsert")
 	else
 		print("No run command configured for filetype: " .. vim.bo.filetype)
