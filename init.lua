@@ -195,6 +195,20 @@ vim.api.nvim_create_autocmd({ "BufReadCmd", "BufNewFile" }, {
 	end,
 })
 
+-- Open any PDF opened via fuzzy finder or :edit in the default system viewer
+vim.api.nvim_create_autocmd("BufReadCmd", {
+	group = augroup,
+	pattern = "*.pdf",
+	callback = function(args)
+		vim.ui.open(vim.api.nvim_buf_get_name(args.buf))
+		vim.schedule(function()
+			if vim.api.nvim_buf_is_valid(args.buf) then
+				vim.api.nvim_buf_delete(args.buf, { force = true })
+			end
+		end)
+	end,
+})
+
 -- Format on save (ONLY real file buffers, ONLY when efm is attached)
 vim.api.nvim_create_autocmd("BufWritePre", {
 	group = augroup,
@@ -299,8 +313,8 @@ vim.api.nvim_create_autocmd("PackChanged", {
 vim.pack.add({
 	"https://www.github.com/echasnovski/mini.nvim",
 	"https://github.com/nvim-lualine/lualine.nvim",
-	"https://www.github.com/ibhagwan/fzf-lua",
-	"https://www.github.com/nvim-tree/nvim-tree.lua",
+	"https://github.com/ibhagwan/fzf-lua",
+	"https://github.com/nvim-tree/nvim-tree.lua",
 	{
 		src = "https://github.com/nvim-treesitter/nvim-treesitter",
 		version = "main",
@@ -497,7 +511,32 @@ vim.keymap.set("n", "<leader>nw", obsidian_cmd("Obsidian workspace"), { desc = "
 -- ============================================================================
 -- FILE EXPLORER, FUZZY FINDER & MINI SUITE
 -- ============================================================================
+local function nvim_tree_on_attach(bufnr)
+	local api = require("nvim-tree.api")
+	api.config.mappings.default_on_attach(bufnr)
+
+	local function open_or_external()
+		local node = api.tree.get_node_under_cursor()
+		if node and node.type == "file" and node.absolute_path:lower():match("%.pdf$") then
+			vim.ui.open(node.absolute_path)
+			return
+		end
+		api.node.open.edit()
+	end
+
+	for _, key in ipairs({ "<CR>", "o", "<2-LeftMouse>" }) do
+		vim.keymap.set("n", key, open_or_external, {
+			desc = "nvim-tree: Open (external viewer for PDF)",
+			buffer = bufnr,
+			noremap = true,
+			silent = true,
+			nowait = true,
+		})
+	end
+end
+
 require("nvim-tree").setup({
+	on_attach = nvim_tree_on_attach,
 	view = {
 		width = 35,
 	},
@@ -963,7 +1002,6 @@ vim.lsp.enable({
 	"texlab",
 })
 
--- asdasdasd
 -- ============================================================================
 -- FLOATING TERMINAL & CROSS-PLATFORM FILE RUNNER
 -- ============================================================================
@@ -1043,14 +1081,38 @@ end
 
 vim.keymap.set("n", "<leader>R", function()
 	vim.cmd("write")
+	local ft = vim.bo.filetype
+	local sep = is_win and "\\" or "/"
+	local raw_dir = vim.fn.expand("%:h")
+	local stem = vim.fn.expand("%:t:r")
+
 	local file = vim.fn.shellescape(vim.fn.expand("%"))
 	local out = vim.fn.shellescape((is_win and "" or "./") .. vim.fn.expand("%:r") .. (is_win and ".exe" or ""))
-	local pdf = vim.fn.shellescape(vim.fn.expand("%:r") .. ".pdf")
-	local dir = vim.fn.shellescape(vim.fn.expand("%:h"))
-	local class_name = vim.fn.shellescape(vim.fn.expand("%:t:r"))
+	local dir = vim.fn.shellescape(raw_dir)
+	local class_name = vim.fn.shellescape(stem)
 	local py = is_win and "python " or "python3 "
-	local open_pdf = is_win and ('start "" ' .. pdf) or ("xdg-open " .. pdf .. " >/dev/null 2>&1 &")
 	local pause_cmd = is_win and " & pause" or [[ ; printf "\nPress Enter to close..."; read _]]
+
+	-- Bundle LaTeX accessory files (.aux, .log, .out, etc.) into a build/ subfolder
+	local tex_cmd = ""
+	if ft == "tex" or ft == "plaintex" then
+		local raw_build_dir = raw_dir .. sep .. "build"
+		vim.fn.mkdir(raw_build_dir, "p")
+		local build_dir = vim.fn.shellescape(raw_build_dir)
+		local built_pdf = vim.fn.shellescape(raw_build_dir .. sep .. stem .. ".pdf")
+		local final_pdf = vim.fn.shellescape(raw_dir .. sep .. stem .. ".pdf")
+		local move_pdf = is_win and ("move /Y " .. built_pdf .. " " .. final_pdf)
+			or ("mv -f " .. built_pdf .. " " .. final_pdf)
+		local open_pdf = is_win and ('start "" ' .. final_pdf) or ("xdg-open " .. final_pdf .. " >/dev/null 2>&1 &")
+		tex_cmd = "pdflatex -interaction=nonstopmode -halt-on-error -output-directory="
+			.. build_dir
+			.. " "
+			.. file
+			.. " && "
+			.. move_pdf
+			.. " && "
+			.. open_pdf
+	end
 
 	local cmds = {
 		python = py .. file,
@@ -1061,15 +1123,15 @@ vim.keymap.set("n", "<leader>R", function()
 		javascript = "node " .. file,
 		lua = "lua " .. file,
 		java = "javac " .. file .. " && java -cp " .. dir .. " " .. class_name,
-		tex = "pdflatex -interaction=nonstopmode -halt-on-error -output-directory=" .. dir .. " " .. file .. " && " .. open_pdf,
-		plaintex = "pdflatex -interaction=nonstopmode -halt-on-error -output-directory=" .. dir .. " " .. file .. " && " .. open_pdf,
+		tex = tex_cmd,
+		plaintex = tex_cmd,
 	}
-	local cmd = cmds[vim.bo.filetype]
+	local cmd = cmds[ft]
 	if cmd then
 		vim.cmd("split | terminal " .. cmd .. pause_cmd)
 		vim.cmd("startinsert")
 	else
-		print("No run command configured for filetype: " .. vim.bo.filetype)
+		print("No run command configured for filetype: " .. ft)
 	end
 end, { desc = "Save and run current file" })
 
